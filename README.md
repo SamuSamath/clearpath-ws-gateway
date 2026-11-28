@@ -1,5 +1,14 @@
 # ClearPath WebSocket Gateway (Condense Output Connector)
 
+Architecture: see [ARCHITECTURE.md](./ARCHITECTURE.md) (service level) and the [system architecture](https://github.com/SamuSamath/ClearPath/blob/main/ARCHITECTURE.md) (dual-plane design, Condense deployment matrix, topic contract).
+
+```mermaid
+flowchart LR
+  SIM[Simulator - Input Connector] --> K[(Kafka topics)] --> RT[Router - Transform] --> K
+  K --> GW[Gateway - Output Connector] --> UI[ClearPath UI on Vercel]
+  UI -->|REST control| GW --> SIM
+```
+
 Phase 3 of the ClearPath pipeline. This service is a **Condense output connector**: it consumes the simulator's state topics and the router's alerts, keeps a snapshot of the corridor in memory, and serves it to browsers over a WebSocket. It also proxies the control REST calls to the simulator. It runs inside Condense and locally on `PORT=8082`, beside the simulator on `8080` and the router on `8081`.
 
 ## Scope and disclaimers
