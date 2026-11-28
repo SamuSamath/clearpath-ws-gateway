@@ -4,9 +4,34 @@ Architecture: see [ARCHITECTURE.md](./ARCHITECTURE.md) (service level) and the [
 
 ```mermaid
 flowchart LR
-  SIM[Simulator - Input Connector] --> K[(Kafka topics)] --> RT[Router - Transform] --> K
-  K --> GW[Gateway - Output Connector] --> UI[ClearPath UI on Vercel]
-  UI -->|REST control| GW --> SIM
+  subgraph S1["Stage 1: Input Connector"]
+    SIM["clearpath-corridor-simulator<br/>Role: Input Connector<br/>Expose HTTP(s): ON (:8080) • Expose TCP: OFF<br/>Emitters: 1000ms Ambulance • 2000ms 220-Fleet Batch • 5000ms + Instant Clear"]
+  end
+  subgraph S2["Stage 2: ACL-Prefixed Kafka Topics (no-name_.*)"]
+    T1["no-name_.ambulance-telemetry<br/>Key: ambulance_id • 1000ms"]
+    T2["no-name_.road-users-state<br/>Key: user_id • 2000ms (145 SEG + 75 CROSS)"]
+    T3["no-name_.junction-state<br/>Key: junction_id • 5000ms + Interrupt"]
+    T4["no-name_.routed-alerts<br/>Key: recipient_id • Event-Driven"]
+  end
+  subgraph S3["Stage 3: Custom Transform"]
+    RT["clearpath-corridor-router<br/>Role: Custom Transform<br/>Expose HTTP(s): OFF • Expose TCP: OFF<br/>Group: no-name_router-group<br/>Drop 75 CROSS-* -> Haversine and Heading >= 0 -> 1x SMS Set Dedup -> CLEARED Gate"]
+  end
+  subgraph S4["Stage 4: Output Connector (this repo)"]
+    GW["clearpath-ws-gateway<br/>Role: Output Connector<br/>Expose HTTP(s): ON (:8080) • Expose TCP: OFF<br/>Group: no-name_ws-gateway-group<br/>SnapshotCache hydration • 50ms ROAD_USERS_TICK coalescing<br/>SIMULATOR_URL human-command proxy"]
+  end
+  SIM --> T1 & T2 & T3
+  T1 & T2 & T3 --> RT
+  RT --> T4
+  T1 & T2 & T3 & T4 --> GW
+  GW -.->|"Human-triggered commands"| SIM
+  classDef connector fill:#e0e7ff,stroke:#4f46e5,stroke-width:2px,color:#0f172a
+  classDef transform fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#0f172a
+  classDef kafka fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#0f172a
+  classDef activeService stroke:#1d4ed8,stroke-width:4px
+  class SIM,GW connector
+  class RT transform
+  class T1,T2,T3,T4 kafka
+  class GW activeService
 ```
 
 Phase 3 of the ClearPath pipeline. This service is a **Condense output connector**: it consumes the simulator's state topics and the router's alerts, keeps a snapshot of the corridor in memory, and serves it to browsers over a WebSocket. It also proxies the control REST calls to the simulator. It runs inside Condense and locally on `PORT=8082`, beside the simulator on `8080` and the router on `8081`.
